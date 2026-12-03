@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#ff6b8b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ぴこっち" />
+  <title>ぴこっち - レトロ育成ゲーム</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%23ff6b8b'/%3E%3Cellipse cx='90' cy='95' rx='54' ry='66' fill='%23fff8e7' stroke='%232b2d42' stroke-width='6'/%3E%3Crect x='56' y='62' width='68' height='54' rx='6' fill='%239bbc0f' stroke='%232b2d42' stroke-width='4'/%3E%3Crect x='76' y='80' width='8' height='8' fill='%230f380f'/%3E%3Crect x='96' y='80' width='8' height='8' fill='%230f380f'/%3E%3Crect x='82' y='94' width='16' height='6' fill='%230f380f'/%3E%3Ccircle cx='66' cy='134' r='6' fill='%23ffd166'/%3E%3Ccircle cx='90' cy='138' r='6' fill='%23ffd166'/%3E%3Ccircle cx='114' cy='134' r='6' fill='%23ffd166'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <main class="app-wrapper">
+    <!-- 卵型筐体 -->
+    <div class="device-shell">
+      <div class="strap-hole"></div>
+      <div class="brand-logo">PICO-PET</div>
+
+      <!-- レトロ液晶ベゼル -->
+      <div class="lcd-bezel">
+        <div class="lcd-screen">
+          <!-- 上部メニューアイコン -->
+          <div class="menu-bar top-bar">
+            <span class="menu-icon" data-menu="0">🍚 ごはん</span>
+            <span class="menu-icon" data-menu="1">🚽 トイレ</span>
+            <span class="menu-icon" data-menu="2">🎮 あそぶ</span>
+          </div>
+
+          <!-- ドット絵描画キャンバス -->
+          <canvas id="lcdCanvas" width="160" height="112"></canvas>
+
+          <!-- 下部メニューアイコン -->
+          <div class="menu-bar bottom-bar">
+            <span class="menu-icon" data-menu="3">💉 ちりょう</span>
+            <span class="menu-icon" data-menu="4">📊 ようす</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 物理3ボタン（A・B・C） -->
+      <div class="button-row">
+        <div class="btn-unit">
+          <button id="btnA" class="hw-btn" aria-label="Aボタン（選択）"></button>
+          <span class="btn-label">A せんたく</span>
+        </div>
+        <div class="btn-unit center-btn">
+          <button id="btnB" class="hw-btn" aria-label="Bボタン（決定）"></button>
+          <span class="btn-label">B けってい</span>
+        </div>
+        <div class="btn-unit">
+          <button id="btnC" class="hw-btn" aria-label="Cボタン（もどる）"></button>
+          <span class="btn-label">C もどる</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- サブ操作ツールバー -->
+    <div class="utility-bar">
+      <button id="toggleSoundBtn" class="util-btn">🔊 音: ON</button>
+      <button id="fastForwardBtn" class="util-btn">⏩ +15分</button>
+      <button id="resetBtn" class="util-btn danger">🔄 リセット</button>
+    </div>
+  </main>
+
+  <script>
+    // ==========================================
+    // 1. Service Worker 登録（PWAオフライン対応）
+    // ==========================================
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch((err) => {
+          console.warn('SW registration failed:', err);
+        });
+      });
+    }
+
+    // ==========================================
+    // 2. Web Audio API レトロ電子音エンジン
+    // ==========================================
+    class RetroSound {
+      constructor() {
+        this.ctx = null;
+        this.enabled = true;
+      }
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+      playTone(freq, duration = 0.08, type = 'square', delay = 0) {
+        if (!this.enabled) return;
+        this.init();
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, this.ctx.currentTime + delay);
+        gain.gain.setValueAtTime(0.08, this.ctx.currentTime + delay);
+        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + delay + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(this.ctx.currentTime + delay);
+        osc.stop(this.ctx.currentTime + delay + duration);
+      }
+      beepSelect() { this.playTone(880, 0.06); }
+      beepConfirm() { this.playTone(1046, 0.06); this.playTone(1318, 0.1, 'square', 0.06); }
+      beepCancel() { this.playTone(587, 0.08); }
+      beepHappy() {
+        this.playTone(523, 0.08, 'square', 0);
+        this.playTone(659, 0.08, 'square', 0.09);
+        this.playTone(784, 0.08, 'square', 0.18);
+        this.playTone(1046, 0.18, 'square', 0.27);
+      }
+      beepAlert() {
+        this.playTone(440, 0.12, 'square', 0);
+        this.playTone(349, 0.16, 'square', 0.14);
+      }
+    }
+    const sound = new RetroSound();
+
+    // ==========================================
+    // 3. 状態管理・永続化・経過時間シミュレーション
+    // ==========================================
+    const STORAGE_KEY = 'picopet_pwa_save_v1';
+
+    function createInitialState() {
+      return {
+        stage: 'egg',        // 'egg' | 'baby' | 'child' | 'adult'
+        species: 'たまご',
+        ageMinutes: 0,
+        weight: 5,
+        hunger: 3,           // 0〜4
+        happiness: 3,        // 0〜4
+        poopCount: 0,        // 0〜3
+        isSick: false,
+        careMistakes: 0,
+        eggElapsedSec: 0,
+        lastSavedAt: Date.now()
+      };
+    }
+
+    let pet = loadState();
+    let ui = {
+      menuIndex: -1,         // -1: 未選択, 0..4: メニュー選択中
+      screen: 'main',        // 'main' | 'food_select' | 'status' | 'minigame' | 'action_anim'
+      subIndex: 0,           // サブメニュー選択
+      animText: '',
+      animTimer: 0,
+      tickCount: 0,
+      gameScore: 0,
+      gameRound: 0,
+      gameResult: ''
+    };
+
+    function saveState() {
+      pet.lastSavedAt = Date.now();
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(pet));
+      } catch (e) {}
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          const elapsedMin = Math.floor((Date.now() - (parsed.lastSavedAt || Date.now())) / 60000);
+          if (elapsedMin > 0) {
+            simulateMinutes(parsed, Math.min(elapsedMin, 720)); // 最大12時間分まで反映
+          }
+          return parsed;
+        }
+      } catch (e) {}
+      return createInitialState();
+    }
+
+    // 経過時間に応じたパラメータ変化と進化判定
+    function simulateMinutes(state, mins) {
+      if (state.stage === 'egg') {
+        state.stage = 'baby';
+        state.species = 'ぷちっち';
+      }
+      for (let i = 0; i < mins; i++) {
+        state.ageMinutes += 1;
+
+        // 15分ごとにおなか・ごきげん減少
+        if (state.ageMinutes % 15 === 0) {
+          if (state.hunger > 0) state.hunger -= 1;
+          else state.careMistakes += 1;
+
+          if (state.happiness > 0) state.happiness -= 1;
+          else state.careMistakes += 1;
+        }
+
+        // 25分ごとにウンチ
+        if (state.ageMinutes % 25 === 0 && state.poopCount < 3) {
+          state.poopCount += 1;
+          if (state.poopCount >= 3) state.isSick = true;
+        }
+
+        // 進化判定
+        if (state.stage === 'baby' && state.ageMinutes >= 10) {
+          state.stage = 'child';
+          state.species = 'まるっち';
+        } else if (state.stage === 'child' && state.ageMinutes >= 45) {
+          state.stage = 'adult';
+          if (state.careMistakes <= 1) state.species = 'まめっち風';
+          else if (state.careMistakes <= 4) state.species = 'くちぱっち風';
+          else state.species = 'おやじっち風';
+        }
+      }
+    }
+
+    // ==========================================
+    // 4. ドット絵スプライト定義（16x16）
+    // ==========================================
+    const SPRITES = {
+      egg_0: [
+        '0000011111100000',
+        '0000110000110000',
+        '0001000000001000',
+        '0010001100000100',
+        '0010011110000100',
+        '0100001100000010',
+        '0100000000110010',
+        '0100000001111010',
+        '0100110000110010',
+        '0101111000000010',
+        '0100110000000010',
+        '0010000000000100',
+        '0010000000000100',
+        '0001100000011000',
+        '0000011111100000',
+        '0000000000000000'
+      ],
+      baby_0: [
+        '0000000000000000',
+        '0000000000000000',
+        '0000000000000000',
+        '0000000000000000',
+        '0000011111100000',
+        '0001100000011000',
+        '0010000000000100',
+        '0010011001100100',
+        '0010011001100100',
+        '0010000000000100',
+        '0010000110000100',
+        '0001100000011000',
+        '0000011111100000',
+        '0000000000000000',
+        '0000000000000000',
+        '0000000000000000'
+      ],
+      baby_1: [
+        '0000000000000000',
+        '0000000000000000',
+        '0000000000000000',
+        '0000011111100000',
+        '0001100000011000',
+        '0010000000000100',
+        '0010011001100100',
+        '0010000000000100',
+        '0010001111000100',
+        '0010001001000100',
+        '0001100110011000',
+        '0000011111100000',
+        '0000000000000000',
+        '0000000000000000',
+        '0000000000000000',
+        '0000000000000000'
+      ],
+      child_0: [
+        '0000011111100000',
+        '0001100000011000',
+        '0010000000000100',
+        '0100000000000010',
+        '0100011001100010',
+        '0100011001100010',
+        '0100000000000010',
+        '0100001111000010',
+        '0100000000000010',
+        '0010000000000100',
+        '0001100000011000',
+        '0000011111100000',
+        '0000100000010000',
+        '0001110000111000',
+        '0000000000000000',
+        '0000000000000000'
+      ],
+      adult_good: [
+        '0001100000011000',
+        '0010010000100100',
+        '0010011111100100',
+        '0010000000000100',
+        '0100011001100010',
+        '0100011001100010',
+        '0100000000000010',
+        '0100001111000010',
+        '0010000000000100',
+        '0001111111111000',
+        '0010010000100100',
+        '0010010000100100',
+        '0000011111100000',
+        '0000110000110000',
+        '0001110000111000',
+        '0000000000000000'
+      ],
+      adult_lazy: [
+        '0000111111110000',
+        '0001000000001000',
+        '0010000000000100',
+        '0010011001100100',
+        '0010000000000100',
+        '0111111110000100',
+        '1000000010000100',
+        '0111111110000100',
+        '0010000000000100',
+        '0001000000001000',
+        '0011111111111100',
+        '0100100000010010',
+        '0000111111110000',
+        '0001110000111000',
+        '0000000000000000',
+        '0000000000000000'
+      ],
+      poop: [
+        '0000000110000000',
+        '0000001111000000',
+        '0000011111100000',
+        '0000111111110000',
+        '0001111111111000',
+        '0011111111111100',
+        '0111111111111110',
+        '0000000000000000'
+      ]
+    };
+
+    // ==========================================
+    // 5. Canvas 描画ロジック
+    // ==========================================
+    const canvas = document.getElementById('lcdCanvas');
+    const ctx = canvas.getContext('2d');
+    const PIXEL_DARK = '#1b2615';
+    const PIXEL_LIGHT = '#8bac0f';
+
+    function drawSprite(matrix, offsetX, offsetY, scale = 3, flipX = false) {
+      ctx.fillStyle = PIXEL_DARK;
+      for (let y = 0; y < matrix.length; y++) {
+        const row = matrix[y];
+        for (let x = 0; x < row.length; x++) {
+          const colIdx = flipX ? (row.length - 1 - x) : x;
+          if (row[colIdx] === '1') {
+            ctx.fillRect(offsetX + x * scale, offsetY + y * scale, scale - 0.3, scale - 0.3);
+          }
+        }
+      }
+    }
+
+    function drawText(text, x, y, size = 10, align = 'left') {
+      ctx.fillStyle = PIXEL_DARK;
+      ctx.font = `bold ${size}px monospace`;
+      ctx.textAlign = align;
+      ctx.fillText(text, x, y);
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // メニューアイコンのハイライト更新
+      document.querySelectorAll('.menu-icon').forEach((el) => {
+        const idx = Number(el.dataset.menu);
+        el.classList.toggle('active', idx === ui.menuIndex);
+      });
+
+      if (ui.screen === 'status') {
+        drawText(`なまえ: ${pet.species}`, 8, 18, 11);
+        drawText(`ねんれい: ${pet.ageMinutes}ふん / ${pet.weight}g`, 8, 36, 10);
+        drawText(`おなか  : ${'♥'.repeat(pet.hunger)}${'♡'.repeat(4 - pet.hunger)}`, 8, 56, 11);
+        drawText(`ごきげん: ${'♥'.repeat(pet.happiness)}${'♡'.repeat(4 - pet.happiness)}`, 8, 74, 11);
+        drawText(`ケアミス: ${pet.careMistakes}かい`, 8, 94, 10);
+        return;
+      }
+
+      if (ui.screen === 'food_select') {
+        drawText('なにをあげる？', 80, 22, 11, 'center');
+        drawText(`${ui.subIndex === 0 ? '▶' : ' '} おにぎり (おなか+1)`, 18, 50, 11);
+        drawText(`${ui.subIndex === 1 ? '▶' : ' '} おかし  (ごきげん+1)`, 18, 72, 11);
+        drawText('A:えらぶ  B:あげる', 80, 100, 9, 'center');
+        return;
+      }
+
+      if (ui.screen === 'minigame') {
+        drawText('あっちむいてホイ！', 80, 18, 11, 'center');
+        drawText(`スコア: ${ui.gameScore} / 3`, 80, 34, 10, 'center');
+        const flip = ui.tickCount % 2 === 1;
+        drawSprite(SPRITES.child_0, 56, 40, 3, flip);
+        drawText(ui.gameResult || 'A:ひだり  B:みぎ', 80, 102, 10, 'center');
+        return;
+      }
+
+      if (ui.screen === 'action_anim') {
+        drawSprite(SPRITES.baby_1, 56, 26, 3, ui.tickCount % 2 === 1);
+        drawText(ui.animText, 80, 94, 11, 'center');
+        return;
+      }
+
+      // メイン画面描画
+      const step = ui.tickCount % 4;
+      const moveX = [0, 6, 0, -6][step];
+      const flip = step === 3;
+
+      let sprite = SPRITES.baby_0;
+      if (pet.stage === 'egg') {
+        sprite = SPRITES.egg_0;
+      } else if (pet.stage === 'baby') {
+        sprite = ui.tickCount % 2 === 0 ? SPRITES.baby_0 : SPRITES.baby_1;
+      } else if (pet.stage === 'child') {
+        sprite = SPRITES.child_0;
+      } else if (pet.stage === 'adult') {
+        sprite = pet.species === 'まめっち風' ? SPRITES.adult_good : SPRITES.adult_lazy;
+      }
+
+      drawSprite(sprite, 56 + moveX, 26, 3, flip);
+
+      // ウンチ描画
+      for (let i = 0; i < pet.poopCount; i++) {
+        drawSprite(SPRITES.poop, 126, 76 - i * 20, 1.8);
+      }
+
+      // 病気・空腹アラート表示
+      if (pet.isSick) {
+        drawText('💀びょうき！', 8, 18, 10);
+      } else if (pet.hunger === 0 || pet.happiness === 0) {
+        drawText('❗おせわして', 8, 18, 10);
+      } else {
+        drawText(pet.species, 8, 16, 9);
+      }
+    }
+
+    // ==========================================
+    // 6. ボタン操作ハンドラ（A・B・C）
+    // ==========================================
+    function triggerAction(text, callback) {
+      if (callback) callback();
+      ui.screen = 'action_anim';
+      ui.animText = text;
+      ui.animTimer = 3;
+      sound.beepHappy();
+      saveState();
+      render();
+    }
+
+    document.getElementById('btnA').addEventListener('click', () => {
+      sound.beepSelect();
+      if (ui.screen === 'main') {
+        ui.menuIndex = (ui.menuIndex + 1) % 5;
+      } else if (ui.screen === 'food_select') {
+        ui.subIndex = (ui.subIndex + 1) % 2;
+      } else if (ui.screen === 'minigame') {
+        playMiniGameGuess('left');
+      }
+      render();
+    });
+
+    document.getElementById('btnB').addEventListener('click', () => {
+      if (pet.stage === 'egg') {
+        sound.beepConfirm();
+        pet.eggElapsedSec += 3;
+        return;
+      }
+
+      if (ui.screen === 'main') {
+        if (ui.menuIndex === -1) {
+          ui.menuIndex = 0;
+          sound.beepSelect();
+        } else if (ui.menuIndex === 0) {
+          ui.screen = 'food_select';
+          ui.subIndex = 0;
+          sound.beepConfirm();
+        } else if (ui.menuIndex === 1) {
+          if (pet.poopCount > 0) {
+            triggerAction('すっきりキレイ！', () => { pet.poopCount = 0; });
+          } else {
+            triggerAction('よごれてないよ', null);
+          }
+        } else if (ui.menuIndex === 2) {
+          ui.screen = 'minigame';
+          ui.gameScore = 0;
+          ui.gameRound = 0;
+          ui.gameResult = '';
+          sound.beepConfirm();
+        } else if (ui.menuIndex === 3) {
+          if (pet.isSick) {
+            triggerAction('げんきになった！', () => { pet.isSick = false; });
+          } else {
+            triggerAction('いまはげんき！', null);
+          }
+        } else if (ui.menuIndex === 4) {
+          ui.screen = 'status';
+          sound.beepConfirm();
+        }
+      } else if (ui.screen === 'food_select') {
+        if (ui.subIndex === 0) {
+          triggerAction('もぐもぐ！おなか+1', () => {
+            pet.hunger = Math.min(4, pet.hunger + 1);
+            pet.weight += 1;
+          });
+        } else {
+          triggerAction('わーい！ごきげん+1', () => {
+            pet.happiness = Math.min(4, pet.happiness + 1);
+            pet.weight += 2;
+          });
+        }
+      } else if (ui.screen === 'minigame') {
+        playMiniGameGuess('right');
+      } else if (ui.screen === 'status') {
+        ui.screen = 'main';
+        sound.beepCancel();
+      }
+      render();
+    });
+
+    document.getElementById('btnC').addEventListener('click', () => {
+      sound.beepCancel();
+      ui.screen = 'main';
+      ui.menuIndex = -1;
+      render();
+    });
+
+    function playMiniGameGuess(choice) {
+      const cpu = Math.random() < 0.5 ? 'left' : 'right';
+      ui.gameRound += 1;
+      if (choice === cpu) {
+        ui.gameScore += 1;
+        ui.gameResult = 'あたり！やったね！';
+        sound.beepConfirm();
+      } else {
+        ui.gameResult = 'ざんねん！はずれ';
+        sound.beepAlert();
+      }
+      if (ui.gameRound >= 3) {
+        setTimeout(() => {
+          triggerAction(`ゲームしゅうりょう！(${ui.gameScore}しょう)`, () => {
+            if (ui.gameScore >= 2) {
+              pet.happiness = Math.min(4, pet.happiness + 1);
+              pet.weight = Math.max(1, pet.weight - 1);
+            }
+          });
+        }, 700);
+      }
+    }
+
+    // ==========================================
+    // 7. ユーティリティ＆メインループ
+    // ==========================================
+    document.getElementById('toggleSoundBtn').addEventListener('click', (e) => {
+      sound.enabled = !sound.enabled;
+      e.target.textContent = sound.enabled ? '🔊 音: ON' : '🔇 音: OFF';
+      if (sound.enabled) sound.beepSelect();
+    });
+
+    document.getElementById('fastForwardBtn').addEventListener('click', () => {
+      simulateMinutes(pet, 15);
+      saveState();
+      sound.beepConfirm();
+      render();
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      if (confirm('最初から育てなおしますか？')) {
+        pet = createInitialState();
+        ui.screen = 'main';
+        ui.menuIndex = -1;
+        saveState();
+        render();
+      }
+    });
+
+    // 1秒ごとのアニメーション・ふ化・経過タイマー
+    setInterval(() => {
+      ui.tickCount += 1;
+
+      if (pet.stage === 'egg') {
+        pet.eggElapsedSec += 1;
+        if (pet.eggElapsedSec >= 8) {
+          pet.stage = 'baby';
+          pet.species = 'ぷちっち';
+          sound.beepHappy();
+          saveState();
+        }
+      } else if (ui.tickCount % 60 === 0) {
+        simulateMinutes(pet, 1);
+        saveState();
+      }
+
+      if (ui.screen === 'action_anim') {
+        ui.animTimer -= 1;
+        if (ui.animTimer <= 0) {
+          ui.screen = 'main';
+          ui.menuIndex = -1;
+        }
+      }
+
+      render();
+    }, 1000);
+
+    render();
+  </script>
+</body>
+</html>

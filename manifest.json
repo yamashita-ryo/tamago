@@ -1,0 +1,18 @@
+{
+  "name": "ぴこっち - レトロ育成ゲーム",
+  "short_name": "ぴこっち",
+  "description": "スマホで遊べるレトロ液晶風の育成ゲームPWA",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffe5ec",
+  "theme_color": "#ff6b8b",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23ff6b8b'/%3E%3Cellipse cx='256' cy='270' rx='154' ry='188' fill='%23fff8e7' stroke='%232b2d42' stroke-width='16'/%3E%3Crect x='160' y='176' width='192' height='154' rx='16' fill='%239bbc0f' stroke='%232b2d42' stroke-width='12'/%3E%3Crect x='216' y='228' width='22' height='22' fill='%230f380f'/%3E%3Crect x='274' y='228' width='22' height='22' fill='%230f380f'/%3E%3Crect x='234' y='268' width='44' height='16' fill='%230f380f'/%3E%3Ccircle cx='188' cy='382' r='18' fill='%23ffd166'/%3E%3Ccircle cx='256' cy='394' r='18' fill='%23ffd166'/%3E%3Ccircle cx='324' cy='382' r='18' fill='%23ffd166'/%3E%3C/svg%3E",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
